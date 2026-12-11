@@ -28,5 +28,18 @@
     "abort": {
       "already_configured": "This phone number is already configured."
     }
+  },
+  "entity": {
+    "switch": {
+      "mute": {
+        "name": "Quiet mode"
+      },
+      "turbo": {
+        "name": "Turbo mode"
+      },
+      "light": {
+        "name": "Display light"
+      }
+    }
   }
 }
