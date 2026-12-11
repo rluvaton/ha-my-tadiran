@@ -8,6 +8,8 @@ from homeassistant.components.climate import (
     ClimateEntity,
     ClimateEntityFeature,
     HVACMode,
+    SWING_OFF,
+    SWING_ON,
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
@@ -41,6 +43,14 @@ _PENDING_MAX_DISAGREEMENTS = 3
 # cloud can lose one of two PUTs sent back-to-back, but accepts a single
 # multi-item body atomically.
 _BATCH_WINDOW_SECONDS = 0.2
+
+# Verified model families with physical vertical and horizontal louver motors.
+_SWING_SUPPORTED_MODEL_IDS = frozenset(
+    {
+        "alpha-pro-or-inv",
+        "solo-inv-ng-140-370-or-n-18-28",
+    }
+)
 
 
 async def async_setup_entry(
@@ -76,6 +86,8 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
     _attr_min_temp = TEMP_MIN
     _attr_max_temp = TEMP_MAX
     _attr_target_temperature_step = 1
+    _attr_swing_modes = [SWING_OFF, SWING_ON]
+    _attr_swing_horizontal_modes = [SWING_OFF, SWING_ON]
     _attr_hvac_modes = [
         HVACMode.OFF,
         HVACMode.COOL,
@@ -124,6 +136,10 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
         return merged
 
     @property
+    def _swing_supported(self) -> bool:
+        return self._device.get("model_id") in _SWING_SUPPORTED_MODEL_IDS
+
+    @property
     def available(self) -> bool:
         if not super().available or not self._device:
             return False
@@ -156,11 +172,28 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
         )
         if self.hvac_mode != HVACMode.HEAT_COOL:
             features |= ClimateEntityFeature.TARGET_TEMPERATURE
+        if self._swing_supported:
+            features |= (
+                ClimateEntityFeature.SWING_MODE
+                | ClimateEntityFeature.SWING_HORIZONTAL_MODE
+            )
         return features
 
     @property
     def fan_mode(self) -> str | None:
         return WIND_TO_FAN.get(self._config.get("wind_speed", "").upper())
+
+    @property
+    def swing_mode(self) -> str | None:
+        if not self._swing_supported:
+            return None
+        return SWING_ON if self._config.get("swing_ud") else SWING_OFF
+
+    @property
+    def swing_horizontal_mode(self) -> str | None:
+        if not self._swing_supported:
+            return None
+        return SWING_ON if self._config.get("swing_lr") else SWING_OFF
 
     # ---- Commands ----
 
@@ -225,6 +258,22 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
         if wind is None:
             return
         await self._send({"wind_speed": wind})
+
+    async def async_set_swing_mode(self, swing_mode: str) -> None:
+        if not self._swing_supported:
+            return
+        if swing_mode == SWING_ON:
+            await self._send({"swing_ud": True})
+        elif swing_mode == SWING_OFF:
+            await self._send({"swing_ud": False})
+
+    async def async_set_swing_horizontal_mode(self, swing_mode: str) -> None:
+        if not self._swing_supported:
+            return
+        if swing_mode == SWING_ON:
+            await self._send({"swing_lr": True})
+        elif swing_mode == SWING_OFF:
+            await self._send({"swing_lr": False})
 
     async def async_turn_on(self) -> None:
         await self._send({"power": True})
