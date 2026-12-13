@@ -67,12 +67,21 @@ def _normalize_temp(value: Any) -> float | None:
     return v
 
 
+# HA 2026.x renamed the climate temperature members to native_* and deprecated
+# the old names (removal in 2027.11). Use the new names when available, but
+# keep the old ones on older HA so the hacs.json minimum version still works.
+_HAS_NATIVE_TEMP = hasattr(ClimateEntity, "native_temperature_unit")
+
+
 class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
     """A single Tadiran AC."""
 
     _attr_has_entity_name = True
     _attr_name = None
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    if _HAS_NATIVE_TEMP:
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    else:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_min_temp = TEMP_MIN
     _attr_max_temp = TEMP_MAX
     _attr_target_temperature_step = 1
@@ -130,12 +139,16 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
         return bool(self._config.get("online", True))
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return _normalize_temp(self._config.get("temp_current"))
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         return _normalize_temp(self._config.get("temp_set"))
+
+    if not _HAS_NATIVE_TEMP:
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     @property
     def hvac_mode(self) -> HVACMode | None:
