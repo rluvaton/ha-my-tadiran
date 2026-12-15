@@ -219,7 +219,10 @@ class TadiranAPI:
         raise TadiranAPIError(f"{method} {path}: retry exhausted")
 
     async def get_devices(self) -> list[dict[str, Any]]:
-        return await self._request("GET", "/tadiran-mobile-app/api/v1/devices/")
+        devices = await self._request("GET", "/tadiran-mobile-app/api/v1/devices/")
+        # Unfiltered, so fields the integration doesn't use are visible too.
+        _LOGGER.debug("Raw devices response: %s", devices)
+        return devices
 
     async def update_device_shadow(
         self, device_id: str, updates: dict[str, Any]
