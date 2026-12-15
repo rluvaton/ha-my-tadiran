@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 from homeassistant.components.climate import (
@@ -27,6 +28,8 @@ from .const import (
     WIND_TO_FAN,
 )
 from .coordinator import TadiranCoordinator
+
+_LOGGER = logging.getLogger(__name__)
 
 # After a command, mask polled state that disagrees with what we just sent
 # for this many *consecutive* polls. Anchored to poll boundaries (rather than
@@ -178,6 +181,17 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
     # ---- Commands ----
 
     async def _send(self, updates: dict[str, Any]) -> None:
+        # The context tells apart a user action (user_id set) from an automation
+        # (parent_id set) or a bridge such as HomeKit (usually neither).
+        context = self._context
+        _LOGGER.debug(
+            "Command for %s: %s (context id=%s user_id=%s parent_id=%s)",
+            self.entity_id,
+            updates,
+            context.id if context else None,
+            context.user_id if context else None,
+            context.parent_id if context else None,
+        )
         # Add to the current batch and await the shared flush so any PUT
         # failure surfaces back to this service call.
         async with self._batch_lock:
@@ -191,7 +205,8 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
 
         try:
             await flush_task
-        except Exception:
+        except Exception as err:
+            _LOGGER.debug("%s: command %s failed: %r", self.entity_id, updates, err)
             # The PUT failed — roll back the optimistic overlay for the fields
             # this call contributed, so HA stops claiming a change that didn't
             # land.
@@ -256,7 +271,23 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
                 if base.get(key) == value:
                     del self._pending[key]
                 elif disagreements >= _PENDING_MAX_DISAGREEMENTS:
+                    _LOGGER.debug(
+                        "%s: cloud never confirmed %s=%s, reverting to %s",
+                        self.entity_id,
+                        key,
+                        value,
+                        base.get(key),
+                    )
                     del self._pending[key]
                 else:
                     self._pending[key] = (value, disagreements + 1)
+        _LOGGER.debug(
+            "%s: showing mode=%s target=%s current=%s fan=%s (unconfirmed: %s)",
+            self.entity_id,
+            self.hvac_mode,
+            self.native_target_temperature,
+            self.native_current_temperature,
+            self.fan_mode,
+            self._pending,
+        )
         self.async_write_ha_state()

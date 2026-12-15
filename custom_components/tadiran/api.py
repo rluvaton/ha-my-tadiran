@@ -194,6 +194,13 @@ class TadiranAPI:
             async with self._session.request(
                 method, url, headers=headers, json=json_body
             ) as resp:
+                _LOGGER.debug(
+                    "%s %s -> HTTP %s (attempt %s)",
+                    method,
+                    path,
+                    resp.status,
+                    attempt + 1,
+                )
                 if resp.status == 401 and attempt == 0:
                     _LOGGER.debug("401 from %s, refreshing and retrying", path)
                     await self.refresh()
@@ -219,7 +226,8 @@ class TadiranAPI:
     ) -> Any:
         # API expects a list of {name, value} pairs, not a flat dict.
         body = [{"name": k, "value": v} for k, v in updates.items()]
-        return await self._request(
+        _LOGGER.debug("Sending to device %s: %s", device_id, updates)
+        response = await self._request(
             "PUT",
             f"/mobile-app/api/v1/devices/{device_id}/shadow/update/",
             json_body=body,
@@ -228,3 +236,5 @@ class TadiranAPI:
                 "Content-Type": "application/json",
             },
         )
+        _LOGGER.debug("Update response for device %s: %s", device_id, response)
+        return response

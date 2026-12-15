@@ -79,4 +79,32 @@ class TadiranCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
                     normalized["configurations"]
                 )
             result[device["device_id"]] = normalized
+        self._log_changes(result)
         return result
+
+    def _log_changes(self, devices: dict[str, dict[str, Any]]) -> None:
+        """Debug-log what the cloud reports and how it differs from last poll."""
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
+        for device_id, device in devices.items():
+            new = device.get("configurations") or {}
+            _LOGGER.debug("Cloud state for device %s: %s", device_id, new)
+            previous = (self.data or {}).get(device_id)
+            if previous is None:
+                continue
+            old = previous.get("configurations") or {}
+            changes = {
+                key: (old.get(key), new.get(key))
+                for key in sorted(old.keys() | new.keys())
+                if old.get(key) != new.get(key)
+            }
+            if changes:
+                _LOGGER.debug(
+                    "Cloud state changed for device %s (old, new): %s "
+                    "[power=%s mode=%s temp_set=%s]",
+                    device_id,
+                    changes,
+                    new.get("power"),
+                    new.get("mode"),
+                    new.get("temp_set"),
+                )

@@ -7,8 +7,8 @@ from homeassistant.components.persistent_notification import (
     async_create as async_create_notification,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_CALL_SERVICE, Platform
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -19,6 +19,16 @@ from .coordinator import TadiranCoordinator
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.CLIMATE]
+
+# Events that name whoever triggers a climate command. Their context id matches
+# the one logged with the command itself.
+_DEBUG_SOURCE_EVENTS = (
+    "automation_triggered",
+    "script_started",
+    "homekit_state_change",
+    "google_assistant_command",
+    "alexa_smart_home",
+)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -41,8 +51,34 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _warn_on_untested_models(hass, coordinator.data)
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    _setup_debug_listeners(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
+
+
+def _setup_debug_listeners(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Debug-log climate service calls and what may have caused them."""
+
+    @callback
+    def _log_event(event: Event) -> None:
+        if not _LOGGER.isEnabledFor(logging.DEBUG):
+            return
+        if (
+            event.event_type == EVENT_CALL_SERVICE
+            and event.data.get("domain") != Platform.CLIMATE
+        ):
+            return
+        _LOGGER.debug(
+            "Event %s: %s (context id=%s user_id=%s parent_id=%s)",
+            event.event_type,
+            dict(event.data),
+            event.context.id,
+            event.context.user_id,
+            event.context.parent_id,
+        )
+
+    for event_type in (EVENT_CALL_SERVICE, *_DEBUG_SOURCE_EVENTS):
+        entry.async_on_unload(hass.bus.async_listen(event_type, _log_event))
 
 
 def _warn_on_untested_models(
