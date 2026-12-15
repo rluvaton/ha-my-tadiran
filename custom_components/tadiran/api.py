@@ -21,6 +21,22 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
+# Never write these to the log: they locate the user's home or identify the unit.
+_REDACTED_KEYS = frozenset({"latitude", "longitude", "serial_number"})
+
+
+def _redact(value: Any) -> Any:
+    """Return a copy of an API response that is safer to log."""
+    if isinstance(value, dict):
+        return {
+            k: "**REDACTED**" if k in _REDACTED_KEYS else _redact(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact(item) for item in value]
+    return value
+
+
 class TadiranAuthError(Exception):
     """Authentication failed; the user needs to reauth."""
 
@@ -220,8 +236,9 @@ class TadiranAPI:
 
     async def get_devices(self) -> list[dict[str, Any]]:
         devices = await self._request("GET", "/tadiran-mobile-app/api/v1/devices/")
-        # Unfiltered, so fields the integration doesn't use are visible too.
-        _LOGGER.debug("Raw devices response: %s", devices)
+        # Includes fields the integration doesn't use, to help diagnose issues.
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug("Raw devices response: %s", _redact(devices))
         return devices
 
     async def update_device_shadow(
@@ -239,5 +256,5 @@ class TadiranAPI:
                 "Content-Type": "application/json",
             },
         )
-        _LOGGER.debug("Update response for device %s: %s", device_id, response)
+        _LOGGER.debug("Update response for device %s: %s", device_id, _redact(response))
         return response

@@ -1,7 +1,7 @@
 {
   "domain": "tadiran",
   "name": "Tadiran AC",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "documentation": "https://github.com/rluvaton/ha-my-tadiran",
   "issue_tracker": "https://github.com/rluvaton/ha-my-tadiran/issues",
   "codeowners": ["@rluvaton"],
