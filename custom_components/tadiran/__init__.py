@@ -18,7 +18,7 @@ from .coordinator import TadiranCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.CLIMATE]
+PLATFORMS: list[Platform] = [Platform.CLIMATE, Platform.SWITCH]
 
 # Events that name whoever triggers a climate command. Their context id matches
 # the one logged with the command itself.

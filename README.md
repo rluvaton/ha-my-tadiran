@@ -9,6 +9,7 @@ Each AC is exposed as a `climate` entity supporting:
 - target temperature (16–30°C)
 - current temperature
 - fan speed: low / medium / high / auto
+- auxiliary switches for display light, turbo mode, and quiet (mute) mode, when reported by the device
 
 Swing controls are not exposed — the API has `swing_ud` / `swing_lr` fields but they're phantoms on Tadiran AC models without physical louver motors, and the My Tadiran app hides them too.
 
@@ -51,7 +52,7 @@ After setup, the integration keeps itself authenticated via the Cognito refresh 
   - Alpha Pro Inverter 140NG / 180NG (`alpha-pro-inv-ng`)
   - Supreme Inverter 370NG (`supreme-inv-ng-airow`)
 
-  Other Tadiran models may use different mode strings, expose different shadow fields, or have hardware features this integration doesn't surface yet (e.g. swing, light, turbo, mute). If you have a different model and it doesn't work, please open an issue with the output of `GET /tadiran-mobile-app/api/v1/devices/` and `GET /mobile-app/api/v1/devices/{id}/shadow/` so we can extend support.
+  Other Tadiran models may use different mode strings, expose different shadow fields, or have hardware features this integration doesn't surface yet (e.g. swing). Display light, turbo, and quiet mode switches are exposed when the device reports those settings. If you have a different model and it doesn't work, please open an issue with the output of `GET /tadiran-mobile-app/api/v1/devices/` and `GET /mobile-app/api/v1/devices/{id}/shadow/` so we can extend support.
 - SMS OTP is the only initial auth path. If Cognito revokes your refresh token, you'll need to re-enter an SMS code.
 - Tested only against Israeli (`tenant-...`) accounts so far; EU tenants should work but are unverified.
 - LAN/local control is not implemented — the integration is cloud-only.
