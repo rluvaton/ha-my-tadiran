@@ -6,6 +6,8 @@ import logging
 from typing import Any
 
 from homeassistant.components.climate import (
+    SWING_OFF,
+    SWING_ON,
     ClimateEntity,
     ClimateEntityFeature,
     HVACMode,
@@ -23,6 +25,8 @@ from .const import (
     FAN_TO_WIND,
     HVAC_TO_MODE,
     MODE_TO_HVAC,
+    SWING_HORIZONTAL_KEY,
+    SWING_VERTICAL_KEY,
     TEMP_MAX,
     TEMP_MIN,
     WIND_TO_FAN,
@@ -75,6 +79,17 @@ def _normalize_temp(value: Any) -> float | None:
 # keep the old ones on older HA so the hacs.json minimum version still works.
 _HAS_NATIVE_TEMP = hasattr(ClimateEntity, "native_temperature_unit")
 
+# Horizontal swing (swing_horizontal_mode / SWING_HORIZONTAL_MODE) landed in HA
+# 2024.12. hacs.json still allows 2024.10, so resolve the feature bit once and
+# OR in a no-op flag on older versions instead of advertising a control the
+# running HA cannot render or validate.
+_HAS_SWING_HORIZONTAL = hasattr(ClimateEntityFeature, "SWING_HORIZONTAL_MODE")
+_SWING_HORIZONTAL_FEATURE = (
+    ClimateEntityFeature.SWING_HORIZONTAL_MODE
+    if _HAS_SWING_HORIZONTAL
+    else ClimateEntityFeature(0)
+)
+
 
 class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
     """A single Tadiran AC."""
@@ -126,14 +141,32 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
         return self.coordinator.data.get(self._device_id, {})
 
     @property
+    def _base_config(self) -> dict[str, Any]:
+        """Configurations exactly as the cloud last reported them.
+
+        Capability checks read this rather than `_config`: the optimistic
+        overlay holds fields we just commanded and must not be able to invent a
+        control the device does not report.
+        """
+        return self._device.get("configurations", {}) or {}
+
+    @property
     def _config(self) -> dict[str, Any]:
-        base = self._device.get("configurations", {}) or {}
+        base = self._base_config
         if not self._pending:
             return base
         merged = dict(base)
         for key, (value, _count) in self._pending.items():
             merged[key] = value
         return merged
+
+    @property
+    def _vertical_swing_supported(self) -> bool:
+        return SWING_VERTICAL_KEY in self._base_config
+
+    @property
+    def _horizontal_swing_supported(self) -> bool:
+        return _HAS_SWING_HORIZONTAL and SWING_HORIZONTAL_KEY in self._base_config
 
     @property
     def available(self) -> bool:
@@ -170,6 +203,13 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
             | ClimateEntityFeature.TURN_ON
             | ClimateEntityFeature.TURN_OFF
         )
+        # Swing is advertised per device, not per integration: the cloud only
+        # reports swing_ud / swing_lr on units with louver motors, so models
+        # without them keep exactly the feature set they had before.
+        if self._vertical_swing_supported:
+            features |= ClimateEntityFeature.SWING_MODE
+        if self._horizontal_swing_supported:
+            features |= _SWING_HORIZONTAL_FEATURE
         if self.hvac_mode != HVACMode.HEAT_COOL:
             features |= ClimateEntityFeature.TARGET_TEMPERATURE
         return features
@@ -177,6 +217,33 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
     @property
     def fan_mode(self) -> str | None:
         return WIND_TO_FAN.get(self._config.get("wind_speed", "").upper())
+
+    # swing_ud / swing_lr are real JSON booleans in the devices response and
+    # "true"/"false" strings in some shadow responses; the coordinator coerces
+    # both (see _BOOL_FIELDS in coordinator.py), so _config holds a bool here.
+    @property
+    def swing_mode(self) -> str | None:
+        if not self._vertical_swing_supported:
+            return None
+        return SWING_ON if self._config.get(SWING_VERTICAL_KEY) else SWING_OFF
+
+    @property
+    def swing_modes(self) -> list[str] | None:
+        if not self._vertical_swing_supported:
+            return None
+        return [SWING_ON, SWING_OFF]
+
+    @property
+    def swing_horizontal_mode(self) -> str | None:
+        if not self._horizontal_swing_supported:
+            return None
+        return SWING_ON if self._config.get(SWING_HORIZONTAL_KEY) else SWING_OFF
+
+    @property
+    def swing_horizontal_modes(self) -> list[str] | None:
+        if not self._horizontal_swing_supported:
+            return None
+        return [SWING_ON, SWING_OFF]
 
     # ---- Commands ----
 
@@ -254,6 +321,16 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
             return
         await self._send({"wind_speed": wind})
 
+    async def async_set_swing_mode(self, swing_mode: str) -> None:
+        if not self._vertical_swing_supported:
+            return
+        await self._send({SWING_VERTICAL_KEY: swing_mode == SWING_ON})
+
+    async def async_set_swing_horizontal_mode(self, swing_horizontal_mode: str) -> None:
+        if not self._horizontal_swing_supported:
+            return
+        await self._send({SWING_HORIZONTAL_KEY: swing_horizontal_mode == SWING_ON})
+
     async def async_turn_on(self) -> None:
         await self._send({"power": True})
 
@@ -265,7 +342,7 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
         # Drop pending overrides as the cloud agrees, or after enough
         # consecutive disagreeing polls to assume the command failed.
         if self._pending:
-            base = self._device.get("configurations", {}) or {}
+            base = self._base_config
             for key in list(self._pending):
                 value, disagreements = self._pending[key]
                 if base.get(key) == value:
@@ -282,12 +359,15 @@ class TadiranClimate(CoordinatorEntity[TadiranCoordinator], ClimateEntity):
                 else:
                     self._pending[key] = (value, disagreements + 1)
         _LOGGER.debug(
-            "%s: showing mode=%s target=%s current=%s fan=%s (unconfirmed: %s)",
+            "%s: showing mode=%s target=%s current=%s fan=%s "
+            "swing_ud=%s swing_lr=%s (unconfirmed: %s)",
             self.entity_id,
             self.hvac_mode,
             self.native_target_temperature,
             self.native_current_temperature,
             self.fan_mode,
+            self._config.get(SWING_VERTICAL_KEY),
+            self._config.get(SWING_HORIZONTAL_KEY),
             self._pending,
         )
         self.async_write_ha_state()

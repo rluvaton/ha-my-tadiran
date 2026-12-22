@@ -45,6 +45,13 @@ WIND_TO_FAN: dict[str, str] = {
 }
 FAN_TO_WIND: dict[str, str] = {v: k for k, v in WIND_TO_FAN.items()}
 
+# Shadow field names for the louver swing motors. The cloud reports these keys
+# only for devices that actually have the hardware, so their presence in a
+# device's `configurations` is the capability check. See the README note about
+# models where they are phantoms.
+SWING_VERTICAL_KEY = "swing_ud"
+SWING_HORIZONTAL_KEY = "swing_lr"
+
 TEMP_MIN = 16
 TEMP_MAX = 30
 
